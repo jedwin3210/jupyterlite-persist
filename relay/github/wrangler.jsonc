@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jupyterlite-persist-github",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": {
+    "GITHUB_CLIENT_ID": "",
+    "ALLOWED_ORIGINS": "",
+    "ALLOWED_REDIRECTS": ""
+  },
+  "secrets": { "required": ["GITHUB_CLIENT_SECRET"] }
+}

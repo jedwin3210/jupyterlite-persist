@@ -1,0 +1,407 @@
+.jp-Persist-status {
+  --jp-Persist-chip-height: 22px;
+  --jp-Persist-chip-radius: calc(var(--jp-border-radius) * 2);
+  --jp-Persist-warn: var(--jp-warn-color0);
+  --jp-Persist-action-bg: color-mix(in srgb, var(--jp-warn-color1) 14%, var(--jp-layout-color1));
+  --jp-Persist-action-bg-hover: color-mix(in srgb, var(--jp-warn-color1) 20%, var(--jp-layout-color1));
+  display: flex;
+  flex-shrink: 1000;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+}
+
+[data-jp-theme-light='false'] .jp-Persist-status {
+  --jp-Persist-action-bg: color-mix(in srgb, var(--jp-warn-color1) 18%, var(--jp-layout-color1));
+  --jp-Persist-action-bg-hover: color-mix(in srgb, var(--jp-warn-color1) 28%, var(--jp-layout-color1));
+}
+
+.jp-Persist-status .jp-Persist-pill {
+  --jp-Persist-bg: var(--jp-layout-color1);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  max-width: 300px;
+  margin: 0;
+  padding: 1px 14px 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--jp-ui-font-color1);
+  font-family: var(--jp-ui-font-family);
+  font-size: var(--jp-ui-font-size1);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jp-Persist-status .jp-Persist-pill:hover:not([aria-disabled='true']) {
+  --jp-Persist-bg: var(--jp-layout-color2);
+  background: var(--jp-Persist-bg);
+}
+
+.jp-Persist-status .jp-Persist-pill[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.jp-Persist-status .jp-Persist-pill:focus-visible {
+  outline: var(--jp-focus-outline-width) solid var(--jp-focus-outline-color);
+  outline-offset: -2px;
+}
+
+.jp-Persist-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jp-Persist-icon,
+.jp-Persist-caret {
+  display: flex;
+  flex: none;
+}
+
+.jp-Persist-status .jp-Persist-icon svg,
+.jp-Persist-status .jp-Persist-caret svg {
+  width: 16px;
+  height: 16px;
+}
+
+.jp-Persist-pill .jp-Persist-caret {
+  margin-left: -2px;
+}
+
+.jp-Persist-pill .jp-Persist-caret .jp-icon3 {
+  fill: var(--jp-ui-font-color2);
+}
+
+.jp-Persist-iconWrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.jp-Persist-dot {
+  display: none;
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--jp-Persist-bg);
+  border-radius: 50%;
+}
+
+.jp-Persist-pill[data-status='connected'] .jp-Persist-dot {
+  display: block;
+  background: var(--jp-success-color1);
+}
+
+.jp-Persist-pill[data-status='offline'] .jp-Persist-dot,
+.jp-Persist-pill[data-status='action'] .jp-Persist-dot {
+  display: block;
+  background: var(--jp-Persist-warn);
+}
+
+[data-jp-theme-light='false'] .jp-Persist-jetstreamMark {
+  fill: #dd0031;
+}
+
+[data-jp-theme-light='false'] .jp-Persist-githubMark {
+  fill: #f0f6fc;
+}
+
+.jp-Persist-status[data-status='offline'],
+.jp-Persist-status[data-status='action'] {
+  padding: 0 6px 0 4px;
+}
+
+.jp-Persist-status .jp-Persist-pill[data-status='offline'] {
+  --jp-Persist-bg: color-mix(in srgb, var(--jp-warn-color1) 16%, var(--jp-layout-color1));
+  height: var(--jp-Persist-chip-height);
+  padding-right: 8px;
+  border-radius: var(--jp-Persist-chip-radius);
+  background: var(--jp-Persist-bg);
+}
+
+.jp-Persist-status .jp-Persist-pill[data-status='offline']:hover:not([aria-disabled='true']) {
+  --jp-Persist-bg: color-mix(in srgb, var(--jp-warn-color1) 20%, var(--jp-layout-color1));
+}
+
+.jp-Persist-status .jp-Persist-pill[data-status='offline']:focus-visible {
+  outline-offset: 0;
+}
+
+.jp-Persist-pill[data-status='offline'] .jp-Persist-icon .jp-icon3 {
+  fill: var(--jp-Persist-warn);
+}
+
+.jp-Persist-status .jp-Persist-pill[data-status='action'] {
+  --jp-Persist-bg: var(--jp-Persist-action-bg);
+  height: var(--jp-Persist-chip-height);
+  padding: 0 10px 0 8px;
+  border: var(--jp-border-width) solid var(--jp-Persist-warn);
+  border-right: 0;
+  border-radius: var(--jp-Persist-chip-radius) 0 0 var(--jp-Persist-chip-radius);
+  background: var(--jp-Persist-bg);
+  color: var(--jp-ui-font-color0);
+  font-weight: 600;
+}
+
+.jp-Persist-status .jp-Persist-pill[data-status='action']:hover:not([aria-disabled='true']) {
+  --jp-Persist-bg: var(--jp-Persist-action-bg-hover);
+}
+
+.jp-Persist-pill[data-status='action'] .jp-Persist-dot {
+  bottom: -2px;
+}
+
+.jp-Persist-status[data-status='action'] .jp-Persist-pill:focus-visible,
+.jp-Persist-status[data-status='action'] .jp-Persist-more:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: var(--jp-focus-outline-width) solid var(--jp-focus-outline-color);
+  outline-offset: 0;
+}
+
+.jp-Persist-status .jp-Persist-more {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--jp-Persist-chip-height);
+  margin: 0;
+  padding: 0 6px 0 5px;
+  border: var(--jp-border-width) solid var(--jp-Persist-warn);
+  border-left: 0;
+  border-radius: 0 var(--jp-Persist-chip-radius) var(--jp-Persist-chip-radius) 0;
+  background: var(--jp-Persist-action-bg);
+  cursor: pointer;
+}
+
+.jp-Persist-status .jp-Persist-more:hover {
+  background: var(--jp-Persist-action-bg-hover);
+}
+
+.jp-Persist-status .jp-Persist-more[hidden] {
+  display: none;
+}
+
+.jp-Persist-more::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 1px;
+  background: var(--jp-Persist-warn);
+}
+
+.jp-Persist-status .jp-Persist-more .jp-icon3 {
+  fill: var(--jp-ui-font-color1);
+}
+
+.jp-Persist-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 1px;
+  border: 2px solid color-mix(in srgb, var(--jp-ui-font-color0) 16%, transparent);
+  border-top-color: var(--jp-brand-color1);
+  border-radius: 50%;
+  animation: jp-Persist-spin 0.8s linear infinite;
+}
+
+@media (forced-colors: active) {
+  .jp-Persist-dot {
+    forced-color-adjust: none;
+  }
+
+  .jp-Persist-status .jp-Persist-more .jp-icon3 {
+    fill: ButtonText;
+  }
+
+  .jp-Persist-more::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
+@keyframes jp-Persist-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jp-Persist-chooser {
+  width: min(520px, 80vw);
+}
+
+.jp-Persist-dialog .jp-Dialog-content {
+  max-height: min(720px, calc(100vh - 48px));
+}
+
+.jp-Persist-options {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jp-Persist-option {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: var(--jp-border-width) solid var(--jp-border-color2);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-layout-color1);
+}
+
+.jp-Persist-option.jp-mod-current {
+  border-color: var(--jp-brand-color1);
+  box-shadow: inset 3px 0 0 var(--jp-brand-color1);
+}
+
+.jp-Persist-option.jp-mod-disabled .jp-Persist-optionIcon,
+.jp-Persist-option.jp-mod-disabled .jp-Persist-optionTitle,
+.jp-Persist-option.jp-mod-disabled .jp-Persist-optionDescription {
+  opacity: 0.6;
+}
+
+.jp-Persist-optionIcon {
+  display: flex;
+  align-self: start;
+  padding-top: 1px;
+}
+
+.jp-Persist-option .jp-Persist-optionIcon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.jp-Persist-optionTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--jp-ui-font-color1);
+  font-size: var(--jp-ui-font-size1);
+  font-weight: 600;
+}
+
+.jp-Persist-optionDescription,
+.jp-Persist-optionMeta {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+  line-height: 1.45;
+}
+
+.jp-Persist-optionMeta {
+  margin-top: 4px;
+  color: var(--jp-ui-font-color1);
+}
+
+.jp-Persist-badge {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+  font-size: var(--jp-ui-font-size0);
+  font-weight: 500;
+}
+
+.jp-Persist-optionButton {
+  min-width: 64px;
+  height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  border: var(--jp-border-width) solid var(--jp-border-color1);
+  border-radius: var(--jp-border-radius);
+  background: transparent;
+  color: var(--jp-ui-font-color1);
+  font-family: var(--jp-ui-font-family);
+  font-size: var(--jp-ui-font-size1);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jp-Persist-optionButton:hover {
+  border-color: var(--jp-brand-color1);
+  background: var(--jp-layout-color2);
+}
+
+.jp-Persist-dialog .jp-Persist-optionButton:focus-visible {
+  outline: var(--jp-focus-outline-width) solid var(--jp-focus-outline-color);
+  outline-offset: 2px;
+}
+
+.jp-Persist-optionButton.jp-mod-accent {
+  border-color: var(--jp-brand-color1);
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+}
+
+.jp-Persist-optionButton.jp-mod-accent:hover {
+  border-color: var(--jp-brand-color0);
+  background: var(--jp-brand-color0);
+}
+
+.jp-Persist-options:focus-visible {
+  outline: 1px solid var(--jp-brand-color1);
+  outline-offset: 4px;
+}
+
+.jp-Persist-setup {
+  width: min(480px, 80vw);
+}
+
+.jp-Persist-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: jp-persist-step;
+}
+
+.jp-Persist-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: var(--jp-border-width) solid var(--jp-border-color2);
+  border-radius: var(--jp-border-radius);
+  counter-increment: jp-persist-step;
+}
+
+.jp-Persist-step::before {
+  content: counter(jp-persist-step);
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--jp-layout-color3);
+  color: var(--jp-ui-font-color1);
+  font-size: var(--jp-ui-font-size0);
+  font-weight: 600;
+}
+
+.jp-Persist-setupNote {
+  margin: 12px 0 0;
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+}

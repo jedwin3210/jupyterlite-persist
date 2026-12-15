@@ -1,0 +1,4 @@
+GITHUB_CLIENT_ID="Iv23..."
+GITHUB_CLIENT_SECRET="paste-the-secret-here"
+ALLOWED_ORIGINS="http://localhost:8765,http://localhost:8000"
+ALLOWED_REDIRECTS="http://localhost:8765/extensions/jupyterlite-persist/static/github-callback.html,http://localhost:8000/extensions/jupyterlite-persist/static/github-callback.html"

@@ -1,0 +1,69 @@
+{
+  "name": "jupyterlite-persist",
+  "version": "0.1.0",
+  "description": "Let JupyterLite users keep their work in browser storage, a local folder, Google Drive, GitHub, Exosphere Workspace or Jetstream, with each deployment choosing which options to show. No server needed.",
+  "keywords": [
+    "jupyter",
+    "jupyterlab",
+    "jupyterlab-extension",
+    "jupyterlite"
+  ],
+  "license": "MIT",
+  "author": "Edwin Vargas Navarro",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jedwin3210/jupyterlite-persist.git"
+  },
+  "files": [
+    "lib/**/*.{d.ts,js,js.map}",
+    "style/**/*.{css,js,svg}",
+    "pages/*.html"
+  ],
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "style": "style/index.css",
+  "sideEffects": [
+    "style/*.css",
+    "style/index.js"
+  ],
+  "styleModule": "style/index.js",
+  "scripts": {
+    "build": "npm run build:lib && npm run build:labextension",
+    "build:lib": "tsc --sourceMap",
+    "build:labextension": "jupyter-builder build . && node -e \"require('fs').cpSync('pages', 'jupyterlite_persist/labextension/static', { recursive: true })\"",
+    "clean": "rm -rf lib jupyterlite_persist/labextension tsconfig.tsbuildinfo",
+    "test": "node --test \"relay/**/*.test.js\""
+  },
+  "dependencies": {
+    "@jupyterlab/application": "^4.7.0",
+    "@jupyterlab/apputils": "^4.8.0",
+    "@jupyterlab/coreutils": "^6.7.0",
+    "@jupyterlab/services": "^7.7.0",
+    "@jupyterlab/ui-components": "^4.7.0",
+    "@jupyterlite/localforage": "^0.9.0",
+    "@jupyterlite/services": "^0.9.0",
+    "@lumino/signaling": "^2.1.5",
+    "@lumino/widgets": "^2.11.0"
+  },
+  "devDependencies": {
+    "@jupyter/builder": "^1.4.0",
+    "typescript": "~5.9.0"
+  },
+  "jupyterlab": {
+    "extension": true,
+    "outputDir": "jupyterlite_persist/labextension",
+    "disabledExtensions": [
+      "@jupyterlite/services-extension:default-drive"
+    ],
+    "sharedPackages": {
+      "@jupyterlite/services": {
+        "bundled": false,
+        "singleton": true
+      },
+      "@jupyterlite/localforage": {
+        "bundled": false,
+        "singleton": true
+      }
+    }
+  }
+}
