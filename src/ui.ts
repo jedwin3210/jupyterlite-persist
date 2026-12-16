@@ -1,5 +1,5 @@
-import { Dialog } from '@jupyterlab/apputils';
-import { LabIcon, caretDownEmptyIcon } from '@jupyterlab/ui-components';
+import { Dialog, showDialog } from '@jupyterlab/apputils';
+import { LabIcon, caretDownEmptyIcon, ellipsesIcon } from '@jupyterlab/ui-components';
 import { Widget } from '@lumino/widgets';
 
 import { IBackend } from './backends';
@@ -158,12 +158,9 @@ export function openChooser(persist: Persist): void {
         key: 'browser',
         icon: browserIcon,
         title: 'This browser',
-        description: 'Stays on this computer only. Clearing browser data erases it.',
+        description: 'Only on this device. Clearing browser data erases it.',
         current: !attached && !busy,
-        button:
-          busy || (!attached && s.status === 'browser')
-            ? null
-            : { label: 'Use', run: () => (close(), void persist.disconnect()) }
+        button: busy || !attached ? null : { label: 'Use', run: () => (close(), void persist.disconnect()) }
       })
     );
 
@@ -173,6 +170,7 @@ export function openChooser(persist: Persist): void {
       const hasAction = s.status === 'action' && s.backend === backend;
       let meta = '';
       let button: IOptionButton | null = null;
+      const menu: IOptionButton[] = [];
       if (unsupported) {
         meta = unsupported;
       } else if (busy) {
@@ -180,9 +178,19 @@ export function openChooser(persist: Persist): void {
       } else if (hasAction) {
         meta = s.action!.hint;
         button = { label: s.action!.label, accent: true, run: () => (close(), void persist.runAction()) };
+        if (backend.id === 'local-folder') {
+          menu.push({ label: 'Pick another folder', run: () => (close(), void persist.choose(backend.id, true)) });
+        }
+        menu.push({ label: `Stop using ${backend.short}`, run: () => (close(), void persist.disconnect()) });
       } else if (isAttached) {
         meta = s.status === 'offline' ? `Offline · ${s.pending} not synced · ${s.detail}` : s.detail ?? '';
         button = { label: 'Disconnect', run: () => (close(), void persist.disconnect()) };
+        if (backend.id === 'local-folder' && s.status === 'connected') {
+          menu.push({ label: 'Change folder', run: () => (close(), void persist.choose(backend.id, true)) });
+          if (persist.copyCourse) {
+            menu.push({ label: 'Copy whole course', run: () => (close(), void confirmCopyAll(persist, s.location ?? backend.short)) });
+          }
+        }
       } else {
         button = {
           label: 'Use',
@@ -199,7 +207,8 @@ export function openChooser(persist: Persist): void {
           meta,
           current: isAttached && !busy,
           disabled: !!unsupported,
-          button
+          button,
+          menu
         })
       );
     }
@@ -239,6 +248,18 @@ interface IOption {
   current?: boolean;
   disabled?: boolean;
   button: IOptionButton | null;
+  menu?: IOptionButton[];
+}
+
+export async function confirmCopyAll(persist: Persist, where: string): Promise<void> {
+  const result = await showDialog({
+    title: 'Copy the whole course?',
+    body: `Every course file is copied into ${where}, so the whole course is on this computer. Copied files won't get later fixes from the course.`,
+    buttons: [Dialog.cancelButton(), Dialog.okButton({ label: 'Copy' })]
+  });
+  if (result.button.accept) {
+    await persist.copyCourseFiles(['']);
+  }
 }
 
 function option(o: IOption): HTMLLIElement {
@@ -251,12 +272,17 @@ function option(o: IOption): HTMLLIElement {
   if (o.current) {
     heading.append(el('span', 'jp-Persist-badge', 'In use'));
   }
-  text.append(heading, el('div', 'jp-Persist-optionDescription', o.description));
+  const description = el('div', 'jp-Persist-optionDescription', o.description);
+  description.title = o.description;
+  text.append(heading, description);
   if (o.meta) {
-    text.append(el('div', 'jp-Persist-optionMeta', o.meta));
+    const meta = el('div', 'jp-Persist-optionMeta', o.meta);
+    meta.title = o.meta;
+    text.append(meta);
   }
   row.append(iconNode(o.icon, 'jp-Persist-optionIcon'), text);
 
+  const actions = el('div', 'jp-Persist-optionActions');
   if (o.button) {
     const btn = el('button', 'jp-Persist-optionButton', o.button.label);
     btn.type = 'button';
@@ -268,7 +294,58 @@ function option(o: IOption): HTMLLIElement {
       btn.addEventListener('pointerenter', o.button.prepare, { once: true });
       btn.addEventListener('focus', o.button.prepare, { once: true });
     }
-    row.append(btn);
+    actions.append(btn);
+  }
+  if (o.menu?.length) {
+    const more = el('button', 'jp-Persist-optionMore');
+    more.type = 'button';
+    more.dataset.key = `${o.key}:more`;
+    more.title = 'More options';
+    more.setAttribute('aria-label', `More options: ${o.title}`);
+    more.setAttribute('aria-haspopup', 'menu');
+    more.append(iconNode(ellipsesIcon, 'jp-Persist-optionMoreIcon'));
+    const pop = el('div', 'jp-Persist-menu');
+    pop.setAttribute('popover', 'auto');
+    pop.setAttribute('role', 'menu');
+    for (const item of o.menu) {
+      const entry = el('button', 'jp-Persist-menuItem', item.label);
+      entry.type = 'button';
+      entry.setAttribute('role', 'menuitem');
+      entry.addEventListener('click', () => {
+        pop.hidePopover();
+        item.run();
+      });
+      pop.append(entry);
+    }
+    pop.addEventListener('beforetoggle', (e: Event) => {
+      if ((e as ToggleEvent).newState === 'open') {
+        const r = more.getBoundingClientRect();
+        pop.style.top = `${r.bottom + 4}px`;
+        pop.style.left = `${r.right}px`;
+      }
+      more.setAttribute('aria-expanded', String((e as ToggleEvent).newState === 'open'));
+    });
+    const onEscape = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        pop.hidePopover();
+        more.focus();
+      }
+    };
+    pop.addEventListener('toggle', (e: Event) => {
+      if ((e as ToggleEvent).newState === 'open') {
+        window.addEventListener('keydown', onEscape, true);
+        pop.querySelector<HTMLElement>('.jp-Persist-menuItem')?.focus();
+      } else {
+        window.removeEventListener('keydown', onEscape, true);
+      }
+    });
+    more.popoverTargetElement = pop;
+    actions.append(more, pop);
+  }
+  if (actions.childElementCount) {
+    row.append(actions);
   }
   return row;
 }

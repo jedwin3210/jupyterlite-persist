@@ -110,6 +110,30 @@ export function toBase64(bytes: Uint8Array): string {
 export const fromBase64 = (b64: string): Uint8Array =>
   Uint8Array.from(atob(b64 || ''), c => c.charCodeAt(0));
 
+const sorted = (_: string, value: unknown): unknown =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : value;
+
+export async function sameContent(a: Blob, b: Blob): Promise<boolean> {
+  const [x, y] = await Promise.all([a.arrayBuffer(), b.arrayBuffer()]);
+  if (x.byteLength === y.byteLength) {
+    const u = new Uint8Array(x);
+    const v = new Uint8Array(y);
+    if (u.every((byte, i) => byte === v[i])) {
+      return true;
+    }
+  }
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    return (
+      JSON.stringify(JSON.parse(decoder.decode(x)), sorted) === JSON.stringify(JSON.parse(decoder.decode(y)), sorted)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function modelToBlob(model: Partial<Contents.IModel>): Blob {
   const { format, content, mimetype } = model;
   const type = mimetype || 'application/octet-stream';

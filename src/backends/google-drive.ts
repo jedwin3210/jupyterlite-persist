@@ -387,7 +387,7 @@ export class GoogleDriveBackend implements IBackend {
   private waiting: { resolve(t: IToken): void; reject(e: unknown): void } | null = null;
 
   constructor(private ctx: IBackendContext) {
-    this.description = `Saves to a “${ctx.folder}” folder in your Google Drive. This site can only see files it creates there.`;
+    this.description = 'A folder in your Google Drive.';
   }
 
   unsupportedReason(): string | null {
@@ -413,8 +413,8 @@ export class GoogleDriveBackend implements IBackend {
     return {
       label: 'Sign in to Drive',
       hint: last
-        ? `Last used here by ${last}. Not you? Sign in with your own Google account, or pick “This browser”.`
-        : 'Google asks you to sign in on each visit. Until then your work is saved in this browser.',
+        ? `Last used here by ${last}`
+        : 'Google asks you to sign in on each visit.',
       run: () => this.connect()
     };
   }
@@ -505,7 +505,7 @@ export class GoogleDriveBackend implements IBackend {
       checkpoints: this.ctx.checkpoints(`google-drive:${email}`),
       account: email,
       location: this.ctx.folder,
-      detail: `Signed in as ${email} · saving to My Drive/${this.ctx.folder}`
+      detail: `${email} · My Drive/${this.ctx.folder}`
     };
   }
 

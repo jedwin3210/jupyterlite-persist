@@ -4,6 +4,7 @@ import { PageConfig } from '@jupyterlab/coreutils';
 import { Contents, IDefaultDrive, ServiceManagerPlugin } from '@jupyterlab/services';
 import { ILocalForage } from '@jupyterlite/localforage';
 import { BrowserStorageDrive } from '@jupyterlite/services';
+import { IDefaultFileBrowser } from '@jupyterlab/filebrowser';
 
 import { createBackends } from './backends';
 import { CheckpointStore } from './checkpoint-store';
@@ -56,7 +57,8 @@ const drivePlugin: ServiceManagerPlugin<Contents.IDrive> = {
       }),
       drive,
       course: new CourseFiles(),
-      keyPrefix
+      keyPrefix,
+      copyCourse: config.copyCourse
     });
     shared.persist = persist;
     if (persist.remembered) {
@@ -73,8 +75,8 @@ const uiPlugin: JupyterFrontEndPlugin<void> = {
   id: 'jupyterlite-persist:ui',
   description: 'The "where is my work saved" control in the top bar.',
   autoStart: true,
-  optional: [ICommandPalette],
-  activate: (app: JupyterFrontEnd, palette: ICommandPalette | null) => {
+  optional: [ICommandPalette, IDefaultFileBrowser],
+  activate: (app: JupyterFrontEnd, palette: ICommandPalette | null, files: IDefaultFileBrowser | null) => {
     const persist = shared.persist;
     if (!persist || !persist.backends.length) {
       return;
@@ -82,6 +84,13 @@ const uiPlugin: JupyterFrontEndPlugin<void> = {
     const openDocs = (): any[] =>
       [...app.shell.widgets('main')].filter((w: any) => w.context?.path !== undefined);
     persist.hooks = {
+      updated: path => {
+        for (const w of openDocs()) {
+          if (w.context.path === path && !w.context.model.dirty) {
+            void w.context.revert();
+          }
+        }
+      },
       beforeSwitch: async () => {
         const unsaved: string[] = [];
         for (const w of openDocs()) {
@@ -117,6 +126,13 @@ const uiPlugin: JupyterFrontEndPlugin<void> = {
       isEnabled: () => persist.state.status !== 'browser' && persist.state.status !== 'busy',
       execute: () => persist.disconnect()
     });
+    app.commands.addCommand('jupyterlite-persist:copy-to-folder', {
+      label: 'Copy to Your Folder',
+      caption: 'Copy the selected course files or folders into the folder you save to',
+      isVisible: () => !!files && persist.attached?.id === 'local-folder' && persist.state.status === 'connected',
+      execute: () => persist.copyCourseFiles(files ? [...files.selectedItems()].map(item => item.path) : [])
+    });
+    app.contextMenu.addItem({ command: 'jupyterlite-persist:copy-to-folder', selector: '.jp-DirListing-item', rank: 11 });
     persist.changed.connect(() => app.commands.notifyCommandChanged());
     palette?.addItem({ command: 'jupyterlite-persist:choose', category });
     palette?.addItem({ command: 'jupyterlite-persist:browser-only', category });

@@ -1,12 +1,14 @@
 import { Notification } from '@jupyterlab/apputils';
+import { PageConfig } from '@jupyterlab/coreutils';
 import { ISignal, Signal } from '@lumino/signaling';
 
 import { IAction, IBackend, IConnection, Outcome, isAction } from './backends';
 import { CourseFiles } from './course';
-import { basename, modelToBlob, normalize } from './paths';
+import { basename, modelToBlob, normalize, sameContent } from './paths';
 import { StoreDrive } from './store-drive';
-import { IFileStore, isNetworkError } from './store';
+import { IFileStore, isNetworkError, isNotFound } from './store';
 import { IFlushResult, LostReason, SwitchDrive } from './switch-drive';
+import { CourseUpdates, localBases, remoteBases } from './updates';
 
 export type Status = 'browser' | 'busy' | 'connected' | 'action' | 'offline';
 
@@ -24,6 +26,7 @@ export interface IState {
 export interface IHooks {
   beforeSwitch?(): Promise<void>;
   afterSwitch?(): Promise<void>;
+  updated?(path: string): void;
 }
 
 export interface IPersistOptions {
@@ -31,6 +34,7 @@ export interface IPersistOptions {
   drive: SwitchDrive;
   course: CourseFiles;
   keyPrefix: string;
+  copyCourse?: boolean;
 }
 
 interface IAttached {
@@ -53,9 +57,17 @@ const message = (e: unknown): string =>
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+const SITE_FILE = '.persist/site.json';
+
+const thisSite = (): string => {
+  const url = new URL(PageConfig.getBaseUrl(), window.location.href);
+  return `${url.host}${url.pathname}`.replace(/\/+$/, '');
+};
+
 export class Persist {
   readonly backends: IBackend[];
   readonly drive: SwitchDrive;
+  readonly copyCourse: boolean;
   hooks: IHooks = {};
 
   private _course: CourseFiles;
@@ -68,12 +80,17 @@ export class Persist {
   private _uiReady = false;
   private _otherTabNotice: string | null = null;
   private _queued: (() => void)[] = [];
+  private _updates: CourseUpdates;
 
   constructor(options: IPersistOptions) {
     this.backends = options.backends;
     this.drive = options.drive;
     this._course = options.course;
     this._keyPrefix = options.keyPrefix;
+    this.copyCourse = !!options.copyCourse;
+    this._updates = new CourseUpdates(this._course, this.drive, show => this._notify(show));
+    this._updates.onUpdated = path => this.hooks.updated?.(path);
+    this._updates.use(this._localBases(), false);
     this.drive.pendingChanged.connect((_, pending) => {
       const live = this._state.status === 'connected' || this._state.status === 'offline';
       this._set({ pending, ...(live ? { status: pending ? 'offline' : 'connected' } : {}) });
@@ -84,6 +101,12 @@ export class Persist {
     }
     this.drive.flushed.connect((_, result) => this._onFlushed(result));
     this.drive.fileChanged.connect((_, args) => {
+      if (args.type === 'save' && args.newValue?.path) {
+        this._updates.saved(args.newValue.path);
+      }
+      if ((args.type === 'delete' || args.type === 'rename') && args.oldValue?.path) {
+        this._updates.dropped(args.oldValue.path);
+      }
       if (args.type === 'save' && this._state.status === 'action' && !this.drive.remote) {
         this._warnBrowserSave();
       }
@@ -92,6 +115,9 @@ export class Persist {
 
   uiReady(): void {
     this._uiReady = true;
+    if (!this.drive.remote && this._state.status !== 'busy') {
+      this._updates.use(this._localBases(), true);
+    }
     for (const show of this._queued.splice(0)) {
       show();
     }
@@ -141,19 +167,19 @@ export class Persist {
         backend,
         action: {
           label: `Reconnect ${backend.short}`,
-          hint: isNetworkError(e) ? `${backend.label} could not be reached.` : message(e),
+          hint: isNetworkError(e) ? `${backend.short} couldn't be reached.` : message(e),
           run: () => backend.connect()
         }
       });
     }
   }
 
-  async choose(id: string): Promise<void> {
+  async choose(id: string, again = false): Promise<void> {
     const backend = this.backends.find(b => b.id === id);
     if (!backend || this._state.status === 'busy') {
       return;
     }
-    if (backend === this.attached && this._state.status !== 'action') {
+    if (backend === this.attached && this._state.status !== 'action' && !again) {
       return;
     }
     if (backend.needsReload?.()) {
@@ -208,6 +234,7 @@ export class Persist {
     }
     const unsent = this.drive.pending.length;
     this.drive.useBrowser();
+    this._updates.use(this._localBases(), true);
     this._attached = null;
     if (this.remembered === backend) {
       this._forget();
@@ -317,6 +344,7 @@ export class Persist {
       return;
     }
     this.drive.useRemote(remote, scope);
+    this._updates.use(remoteBases(remote), true);
     this._write('choice', backend.id);
     const pending = this.drive.pending.length;
     const patch: Partial<IState> = {
@@ -335,14 +363,78 @@ export class Persist {
     await this.hooks.afterSwitch?.();
     this._reportImport(backend, conn.account, conn.location, imported, interactive);
     if (held.length) {
-      this._offerHeld(backend, scope, held);
+      this._offerHeld(backend, scope, held, conn.location);
+    }
+    void this._checkSite(remote, conn.location);
+  }
+
+  async copyCourseFiles(paths: string[]): Promise<number> {
+    const remote = this.drive.remote;
+    const attached = this._attached;
+    if (!remote || !attached) {
+      return 0;
+    }
+    const where = attached.patch.location ?? attached.backend.short;
+    const run = (async () => {
+      let copied = 0;
+      for (const path of paths) {
+        copied += await remote.copyCourse(path);
+      }
+      return copied;
+    })();
+    Notification.promise(run, {
+      pending: { message: `Copying course files to ${where}…`, options: { autoClose: false } },
+      success: {
+        message: (result: unknown) =>
+          result ? `Copied ${plural(Number(result), 'course file', 'course files')} to ${where}.` : `Those course files are already in ${where}.`,
+        options: { autoClose: 6000 }
+      },
+      error: { message: (e: unknown) => `Could not copy course files: ${message(e)}`, options: { autoClose: 8000 } }
+    });
+    return run.catch(() => 0);
+  }
+
+  private async _checkSite(remote: StoreDrive, location: string): Promise<void> {
+    const site = thisSite();
+    let sites: string[] = [];
+    try {
+      const raw = JSON.parse(await (await remote.store.read(SITE_FILE)).text());
+      sites = Array.isArray(raw?.sites) ? raw.sites.filter((s: unknown): s is string => typeof s === 'string') : [];
+    } catch (e) {
+      if (!isNotFound(e) && !(e instanceof SyntaxError)) {
+        return;
+      }
+    }
+    if (sites.includes(site)) {
+      return;
+    }
+    if (!sites.length) {
+      await this._writeSites(remote, [site]);
+      return;
+    }
+    const others = sites.length > 1 ? `${sites[0]} and ${plural(sites.length - 1, 'other site', 'other sites')}` : sites[0];
+    this._notify(() =>
+      Notification.warning(`“${location}” is also used by ${others}. Files from both sites will mix there.`, {
+        autoClose: false,
+        actions: [{ label: "That's fine", callback: () => void this._writeSites(remote, [...sites, site]) }]
+      })
+    );
+  }
+
+  private async _writeSites(remote: StoreDrive, sites: string[]): Promise<void> {
+    try {
+      await remote.store.mkdir('.persist').catch(() => undefined);
+      await remote.store.write(SITE_FILE, new Blob([JSON.stringify({ sites }, null, 1) + '\n'], { type: 'application/json' }));
+    } catch {
+      return;
     }
   }
 
-  private _offerHeld(backend: IBackend, scope: string, items: BrowserItem[]): void {
+  private _offerHeld(backend: IBackend, scope: string, items: BrowserItem[], location: string): void {
     const n = items.length;
+    const where = backend.provider ? `your ${backend.label}` : location;
     this._notify(() => Notification.warning(
-      `${plural(n, 'file', 'files')} in this browser ${n === 1 ? "isn't" : "aren't"} in your ${backend.label} yet. Copy ${n === 1 ? 'it' : 'them'} only if ${n === 1 ? "it's" : "they're"} yours; someone else may have left ${n === 1 ? 'it' : 'them'} here.`,
+      `${plural(n, 'file', 'files')} in this browser ${n === 1 ? "isn't" : "aren't"} in ${where} yet. Copy ${n === 1 ? 'it' : 'them'} only if ${n === 1 ? "it's" : "they're"} yours; someone else may have left ${n === 1 ? 'it' : 'them'} here.`,
       {
         autoClose: false,
         actions: [
@@ -389,7 +481,12 @@ export class Persist {
       return;
     }
     const who = backend.provider ? ` as ${account}` : '';
-    const text = [parts.length ? `Saving to ${backend.label}${who}.` : `Saving your work to ${backend.label}${who} (${location}).`, ...parts].join(' ');
+    const lead = backend.provider
+      ? parts.length
+        ? `Saving to ${backend.label}${who}.`
+        : `Saving your work to ${backend.label}${who} (${location}).`
+      : `Saving your work to ${location}.`;
+    const text = [lead, ...parts].join(' ');
     const actions = confirmWho ? [{ label: 'Not you? Sign out', callback: () => void this.disconnect() }] : [];
     if (r.failed || r.copies.length) {
       this._notify(() => Notification.warning(text, { autoClose: false, actions }));
@@ -440,8 +537,11 @@ export class Persist {
         if (!entry) {
           await remote.store.write(p, modelToBlob(model));
           result.copied++;
-        } else if (!entry.isDir && Date.parse(model.last_modified) > entry.modified) {
-          result.copies.push(await remote.writeCopy(p, modelToBlob(model), 'from this browser'));
+        } else if (!entry.isDir) {
+          const mine = modelToBlob(model);
+          if (!(await sameContent(mine, await remote.store.read(p)))) {
+            result.copies.push(await remote.writeCopy(p, mine, 'from this browser'));
+          }
         }
         handled.push(item);
       } catch (e) {
@@ -495,7 +595,7 @@ export class Persist {
       backend,
       action: {
         label: `Sign in to ${backend.short}`,
-        hint: `Your ${backend.short} sign-in expired. Changes are kept in this browser until you sign in.`,
+        hint: `Your ${backend.short} sign-in expired.`,
         run: () => backend.connect()
       }
     });
@@ -558,6 +658,10 @@ export class Persist {
   private _set(patch: Partial<IState>): void {
     this._state = { ...this._state, ...patch };
     this._changed.emit(this._state);
+  }
+
+  private _localBases() {
+    return localBases(`${this._keyPrefix}:course-base`);
   }
 
   private _read(key: string): string | null {

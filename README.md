@@ -12,7 +12,7 @@ A student opens the site and works as usual: their work is saved in the browser.
 | `google-drive` | A `<folder>` folder in the student's Google Drive | An OAuth client ID that you create ([below](#google-drive)) |
 | `local-folder` | A folder the student picks on their computer | Chrome or Edge on a computer |
 | `exosphere` | `~/<folder>` in the student's [Exosphere Workspace](https://ws.exosphere.app) files | A free Exosphere Workspace account |
-| `jetstream` | `~/<folder>` in the student's [js2.cloud](https://js2.cloud) files | A Jetstream2 account |
+| `jetstream` | `~/<folder>` in the student's [js2.cloud](https://js2.cloud) files | An ACCESS account with a Jetstream2 allocation |
 
 Browser storage is always available and is what students start with.
 
@@ -44,6 +44,7 @@ Add a `persist` section to `jupyter-config-data` in your site's `jupyter-lite.js
 |---|---|---|
 | `backends` | `[]` | Options to show. `[]` shows no control. `"all"` shows every built-in option that is configured. |
 | `folder` | `"JupyterLite"` | Folder name used in online accounts. |
+| `copyCourse` | `false` | Adds “Copy whole course” for students saving to a folder. Best for courses whose files no longer change: copied files don't get later course fixes. |
 | `startWaitMs` | `8000` | How long the page waits, on load, to reconnect a returning student before showing browser storage. |
 | `github.repo` | `"<folder>-work"` | Repository name suggested when a student creates one. |
 | `github.template` | none | `owner/name` of a template repository to create from. |
@@ -115,7 +116,8 @@ The relay only answers your site's origin, only accepts the registered callback 
 
 - Course files are never copied. The student's storage holds only files they create or edit, and unedited course files are read from the site. A fix to a course file reaches every student who has not edited that file.
 - Course files can't be deleted. Deleting a student's edited copy brings back the course version.
-- On connection, files the student changed in browser storage are copied over. Nothing is overwritten: if the online copy exists too, the browser version is saved next to it as `name (from this browser).ext`. If another account has used this browser before, the student is asked before anything is copied.
+- When the course changes a notebook a student has edited, they're told on their next visit. “Get update” applies the change to every cell they haven't edited and keeps their answers. If the course changed a cell they edited, or the file isn't a notebook, the new version is saved next to theirs as `hw03 (course update).ipynb` instead, and later updates reuse that copy while it's unedited.
+- On connection, files the student changed in browser storage are copied over. Nothing is overwritten: if the online copy exists too and its contents differ, the browser version is saved next to it as `name (from this browser).ext`. If another account has used this browser before, the student is asked before anything is copied.
 - If an online service can't be reached, or a sign-in expires, saves go to browser storage and are sent when it is back. If the file changed elsewhere in the meantime, the queued version is saved as `name (offline copy).ext` instead.
 - Shared computers: choosing “This browser” signs out. It sends waiting changes first, removes that account's checkpoints from the browser and forgets the account. Offline copies are removed from browser storage once they are sent, and a waiting change is not sent if the browser copy changed after it was queued. A returning visit names the account it is saving to, with a “Not you? Sign out” button, and a new tab asks Google or GitHub which account to use instead of pre-filling the last one.
 - Each storage option implements a small file-store interface (`list`, `stat`, `read`, `write`, `mkdir`, `remove`, `move`) in `src/backends/`. `src/store-drive.ts` turns any file store into a JupyterLab drive.

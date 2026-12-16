@@ -4,6 +4,7 @@ export interface IPersistConfig {
   backends: string[] | 'all';
   folder: string;
   startWaitMs: number;
+  copyCourse: boolean;
   settings: Record<string, Record<string, any>>;
 }
 
@@ -20,7 +21,7 @@ export function readConfig(): IPersistConfig {
   if (!raw || typeof raw !== 'object') {
     raw = {};
   }
-  const { backends, folder, startWaitMs, ...settings } = raw;
+  const { backends, folder, startWaitMs, copyCourse, ...settings } = raw;
   return {
     backends:
       backends === 'all'
@@ -30,6 +31,7 @@ export function readConfig(): IPersistConfig {
           : [],
     folder: typeof folder === 'string' && folder.trim() ? folder.trim().replace(/^\/+|\/+$/g, '') : 'JupyterLite',
     startWaitMs: Number.isFinite(Number(startWaitMs)) ? Number(startWaitMs) : 8000,
+    copyCourse: copyCourse === true,
     settings
   };
 }

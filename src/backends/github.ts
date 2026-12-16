@@ -130,11 +130,50 @@ class GitHubApi {
 
 class GitHubStore implements IFileStore {
   private shas = new Map<string, string>();
-  private times = new Map<string, { sha: string; time: number }>();
+  private times: Map<string, { sha: string; time: number }>;
   private headTime = Date.now();
   private chain: Promise<unknown> = Promise.resolve();
+  private saving = false;
 
-  constructor(private api: GitHubApi, private repo: IRepo) {}
+  constructor(private api: GitHubApi, private repo: IRepo, private timesKey?: string) {
+    this.times = this.loadTimes();
+  }
+
+  private loadTimes(): Map<string, { sha: string; time: number }> {
+    try {
+      const raw = this.timesKey ? JSON.parse(localStorage.getItem(this.timesKey) || '{}') : {};
+      return new Map(
+        Object.entries(raw).filter(
+          (e): e is [string, { sha: string; time: number }] =>
+            typeof (e[1] as any)?.sha === 'string' && typeof (e[1] as any)?.time === 'number'
+        )
+      );
+    } catch {
+      return new Map();
+    }
+  }
+
+  private saveTimes(): void {
+    if (!this.timesKey || this.saving) {
+      return;
+    }
+    this.saving = true;
+    queueMicrotask(() => {
+      this.saving = false;
+      try {
+        const entries = [...this.times.entries()].slice(-5000);
+        localStorage.setItem(this.timesKey!, JSON.stringify(Object.fromEntries(entries)));
+      } catch {
+        return;
+      }
+    });
+  }
+
+  private setTime(path: string, sha: string, time: number): void {
+    this.times.delete(path);
+    this.times.set(path, { sha, time });
+    this.saveTimes();
+  }
 
   private get base(): string {
     return `/repos/${encodeURIComponent(this.repo.owner.login)}/${encodeURIComponent(this.repo.name)}`;
@@ -255,7 +294,7 @@ class GitHubStore implements IFileStore {
       const now = Date.now();
       for (const b of moved) {
         this.shas.set(b.path, b.sha);
-        this.times.set(b.path, { sha: b.sha, time: now });
+        this.setTime(b.path, b.sha, now);
       }
       return { name: basename(to), isDir, size: 0, modified: now };
     });
@@ -281,7 +320,7 @@ class GitHubStore implements IFileStore {
         }, `save ${path}`);
         const now = Date.now();
         this.shas.set(path, res.content.sha);
-        this.times.set(path, { sha: res.content.sha, time: now });
+        this.setTime(path, res.content.sha, now);
         return { name: basename(path), isDir: false, size: Number(res.content.size ?? data.size), modified: now };
       } catch (e) {
         const stale = e instanceof StoreError && (e.code === 'exists' || e.code === 'bad_request');
@@ -299,7 +338,7 @@ class GitHubStore implements IFileStore {
       return known.time;
     }
     const time = known ? Date.now() : this.headTime;
-    this.times.set(path, { sha, time });
+    this.setTime(path, sha, time);
     return time;
   }
 
@@ -347,6 +386,7 @@ class GitHubStore implements IFileStore {
         }
       }
     }
+    this.saveTimes();
   }
 }
 
@@ -355,7 +395,7 @@ export class GitHubBackend implements IBackend {
   readonly label = 'GitHub';
   readonly short = 'GitHub';
   readonly provider = 'GitHub';
-  readonly description = 'Saves to a private repository in your GitHub account. Only the repository you choose is shared with this site.';
+  readonly description = 'A private repository you choose.';
   readonly icon = githubIcon;
 
   private settings: IGitHubSettings;
@@ -384,8 +424,8 @@ export class GitHubBackend implements IBackend {
     return {
       label: 'Sign in to GitHub',
       hint: last
-        ? `Last used here by ${last}. Not you? Sign in with your own GitHub account, or pick “This browser”.`
-        : 'Sign in to keep saving to GitHub. Until then your work is saved in this browser.',
+        ? `Last used here by ${last}`
+        : 'Sign in to keep saving to GitHub.',
       run: () => this.connect()
     };
   }
@@ -398,6 +438,14 @@ export class GitHubBackend implements IBackend {
   async disconnect(): Promise<void> {
     const token = this.token();
     this.setToken(null);
+    try {
+      const repo = JSON.parse(this.read('github-repo') || 'null');
+      if (repo?.id) {
+        this.remove(`github-times:${repo.id}`);
+      }
+    } catch {
+      this.remove('github-repo');
+    }
     this.remove('github-repo');
     this.remove('github-login');
     this.setSession(false);
@@ -500,14 +548,14 @@ export class GitHubBackend implements IBackend {
     }
     const repo = await this.pickRepo(repos);
     this.write('github-repo', JSON.stringify({ id: repo.id, full_name: repo.full_name }));
-    const store = new GitHubStore(api, repo);
+    const store = new GitHubStore(api, repo, this.key(`github-times:${repo.id}`));
     await store.init();
     return {
       store,
       checkpoints: this.ctx.checkpoints(`github:${repo.full_name}`),
       account: user.login,
       location: repo.name,
-      detail: `Signed in as ${user.login} · saving to ${repo.full_name}`
+      detail: `${user.login} · ${repo.full_name}`
     } as IConnection;
   }
 
@@ -558,7 +606,7 @@ export class GitHubBackend implements IBackend {
   private setupAction(login: string): IAction {
     return {
       label: 'Set up GitHub',
-      hint: 'Create a private repository (or use one you have) and let this site save to it.',
+      hint: 'Pick or create a private repository.',
       run: async () => {
         if (!(await this.setupDialog(login))) {
           throw new StoreError('GitHub setup was not finished', 'error');

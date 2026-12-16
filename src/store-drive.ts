@@ -85,6 +85,28 @@ export class StoreDrive implements Contents.IDrive {
     return siblings?.find(e => e.name === basename(p))?.modified ?? null;
   }
 
+  async copyCourse(path: string): Promise<number> {
+    let copied = 0;
+    const visit = async (p: string, isDir: boolean): Promise<void> => {
+      if (isDir) {
+        for (const item of (await this.course.list(p)).values()) {
+          await visit(p ? `${p}/${item.name}` : item.name, item.type === 'directory');
+        }
+        return;
+      }
+      if (!(await this._stat(p))) {
+        await this._write(p, await this.course.read(p), 'save');
+        copied++;
+      }
+    };
+    const p = normalize(path);
+    const course = p ? await this.course.stat(p) : null;
+    if (!p || course) {
+      await visit(p, !p || course!.type === 'directory');
+    }
+    return copied;
+  }
+
   async writeCopy(path: string, blob: Blob, tag: string): Promise<string> {
     const target = await siblingName(normalize(path), tag, p => this._exists(p));
     await this._write(target, blob, 'new');
@@ -93,7 +115,7 @@ export class StoreDrive implements Contents.IDrive {
 
   async get(path: string, options: Contents.IFetchOptions = {}): Promise<Contents.IModel> {
     const p = normalize(path);
-    const entry = p ? await this._stat(p) : ROOT;
+    const entry = p ? await (options.hash ? this.freshEntry(p) : this._stat(p)) : ROOT;
     const course = entry ? null : await this.course.stat(p);
     if (!entry && !course) {
       throw new StoreError(`No such file or folder: ${p}`, 'not_found');

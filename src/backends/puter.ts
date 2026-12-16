@@ -20,7 +20,7 @@ export const PUTER_PRESETS: Record<string, IPuterSettings> = {
     label: 'Exosphere Workspace',
     short: 'Exosphere',
     icon: exosphereIcon,
-    description: 'Free account with your email. Have one already? Pick “Log In” in the window that opens.',
+    description: 'Free account, 200 MB of storage.',
     guiOrigin: 'https://ws.exosphere.app',
     apiOrigin: 'https://api.ws.exosphere.app',
     puterJs: 'https://js.ws.exosphere.app/v2/'
@@ -29,7 +29,7 @@ export const PUTER_PRESETS: Record<string, IPuterSettings> = {
     label: 'Jetstream',
     short: 'Jetstream',
     icon: jetstreamIcon,
-    description: 'Your js2.cloud files. Needs a Jetstream2 account.',
+    description: 'Needs a Jetstream2 allocation.',
     guiOrigin: 'https://js2.cloud',
     apiOrigin: 'https://api.js2.cloud',
     puterJs: 'https://js.js2.cloud/v2/'
@@ -278,7 +278,7 @@ export class PuterBackend implements IBackend {
   private signInAction(): Outcome {
     return {
       label: `Sign in to ${this.short}`,
-      hint: `Sign in to keep saving to ${this.label}. Until then your work is saved in this browser.`,
+      hint: `Sign in to keep saving to ${this.short}.`,
       run: () => this.connect()
     };
   }
@@ -302,7 +302,7 @@ export class PuterBackend implements IBackend {
     }
     return {
       label: `Allow access to ${this.short}`,
-      hint: `${this.label} will ask you to let this site use the ${this.ctx.folder} folder.`,
+      hint: `Allow access to your ${this.ctx.folder} folder.`,
       run: async () => {
         const granted = await puter.ui
           .requestPermission({ permissions: [`fs:${root}:write`], create: 'dir' })
@@ -322,7 +322,7 @@ export class PuterBackend implements IBackend {
       store: new PuterStore(puter, root),
       account: username,
       location: `~/${this.ctx.folder}`,
-      detail: `Signed in as ${username} · saving to ~/${this.ctx.folder}`
+      detail: `${username} · ~/${this.ctx.folder}`
     };
   }
 }

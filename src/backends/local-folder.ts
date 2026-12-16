@@ -9,6 +9,7 @@ type DirHandle = FileSystemDirectoryHandle & {
 };
 
 const HANDLE_KEY = 'local-folder';
+const PARENT_KEY = 'local-folder-parent';
 
 function wrap(e: any, what: string): StoreError {
   if (e instanceof StoreError) {
@@ -204,7 +205,9 @@ export class LocalFolderBackend implements IBackend {
   readonly id = 'local-folder';
   readonly label = 'A folder on this computer';
   readonly short = 'your folder';
-  readonly description = 'Pick a folder on this computer. Works offline.';
+  get description(): string {
+    return 'A folder on this computer. Works offline.';
+  }
   readonly icon = folderIcon;
 
   constructor(private ctx: IBackendContext) {}
@@ -220,36 +223,47 @@ export class LocalFolderBackend implements IBackend {
     if (!handle) {
       return null;
     }
+    const parent = await this.ctx.handles.get<string>(PARENT_KEY);
     if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') {
-      return this.checked(handle);
+      return this.checked(handle, parent);
     }
     return {
       label: 'Reconnect your folder',
-      hint: 'Your browser asks again on each visit unless you choose “Allow on every visit”.',
+      hint: 'Your browser needs permission again.',
       run: async () => {
         if ((await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
           throw new StoreError(`Access to “${handle.name}” was not allowed`, 'permission');
         }
-        return this.checked(handle);
+        return this.checked(handle, parent);
       }
     };
   }
 
-  private async checked(handle: DirHandle): Promise<Outcome> {
+  private async checked(handle: DirHandle, parent: string | null): Promise<Outcome> {
     if (await reachable(handle)) {
-      return this.connection(handle);
+      return this.connection(handle, parent);
     }
     return {
       label: 'Pick your folder again',
-      hint: `“${handle.name}” can't be found. It may have been renamed or moved, or its drive isn't connected.`,
+      hint: `“${handle.name}” can't be found.`,
       run: () => this.connect()
     };
   }
 
   async connect(): Promise<Outcome> {
     let handle: DirHandle;
+    let parent: string | null = null;
     try {
-      handle = await (window as any).showDirectoryPicker({ id: 'jupyterlite-persist', mode: 'readwrite' });
+      const picked: DirHandle = await (window as any).showDirectoryPicker({
+        id: 'jupyterlite-persist',
+        mode: 'readwrite',
+        startIn: 'documents'
+      });
+      handle = picked;
+      if (picked.name !== this.ctx.folder) {
+        handle = (await picked.getDirectoryHandle(this.ctx.folder, { create: true })) as DirHandle;
+        parent = picked.name || null;
+      }
     } catch (e: any) {
       throw new StoreError(
         e?.name === 'AbortError' ? 'No folder was picked' : `Could not open the folder: ${e?.message ?? e}`,
@@ -257,19 +271,26 @@ export class LocalFolderBackend implements IBackend {
       );
     }
     await this.ctx.handles.set(HANDLE_KEY, handle);
-    return this.connection(handle);
+    if (parent) {
+      await this.ctx.handles.set(PARENT_KEY, parent);
+    } else {
+      await this.ctx.handles.remove(PARENT_KEY);
+    }
+    return this.connection(handle, parent);
   }
 
   async disconnect(): Promise<void> {
     await this.ctx.handles.remove(HANDLE_KEY);
+    await this.ctx.handles.remove(PARENT_KEY);
   }
 
-  private connection(handle: DirHandle): IConnection {
+  private connection(handle: DirHandle, parent: string | null): IConnection {
+    const where = parent ? `${parent} › ${handle.name}` : handle.name;
     return {
       store: new FolderStore(handle),
       account: handle.name,
-      location: handle.name,
-      detail: `Saving to the folder “${handle.name}”`
+      location: where,
+      detail: where
     };
   }
 }
