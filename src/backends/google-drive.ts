@@ -378,6 +378,7 @@ export class GoogleDriveBackend implements IBackend {
   readonly id = 'google-drive';
   readonly label = 'Google Drive';
   readonly short = 'Drive';
+  readonly provider = 'Google';
   readonly description: string;
   readonly icon = googleDriveIcon;
 
@@ -408,9 +409,12 @@ export class GoogleDriveBackend implements IBackend {
         this.setToken(null);
       }
     }
+    const last = this.read('google-account');
     return {
       label: 'Sign in to Drive',
-      hint: 'Google asks you to sign in on each visit. Until then your work is saved in this browser.',
+      hint: last
+        ? `Last used here by ${last}. Not you? Sign in with your own Google account, or pick “This browser”.`
+        : 'Google asks you to sign in on each visit. Until then your work is saved in this browser.',
       run: () => this.connect()
     };
   }
@@ -424,6 +428,7 @@ export class GoogleDriveBackend implements IBackend {
     const token = this.token();
     this.setToken(null);
     this.remove('google-account');
+    this.setSession(false);
     if (token) {
       const oauth2 = (globalThis as any).google?.accounts?.oauth2;
       oauth2?.revoke?.(token, () => undefined);
@@ -479,8 +484,8 @@ export class GoogleDriveBackend implements IBackend {
     this.waiting?.reject(new StoreError('Sign-in was restarted', 'error'));
     return new Promise<IToken>((resolve, reject) => {
       this.waiting = { resolve, reject };
-      const hint = this.read('google-account');
-      client.requestAccessToken({ prompt: '', ...(hint ? { login_hint: hint } : {}) });
+      const hint = this.inSession() ? this.read('google-account') : null;
+      client.requestAccessToken(hint ? { prompt: '', login_hint: hint } : { prompt: 'select_account' });
     });
   }
 
@@ -493,6 +498,7 @@ export class GoogleDriveBackend implements IBackend {
     );
     const email = about.user?.emailAddress ?? 'Google account';
     this.write('google-account', email);
+    this.setSession(true);
     const root = await findRoot(api, this.ctx.folder);
     return {
       store: new DriveStore(api, root),
@@ -522,6 +528,26 @@ export class GoogleDriveBackend implements IBackend {
         sessionStorage.setItem(this.key('google-token'), JSON.stringify(token));
       } else {
         sessionStorage.removeItem(this.key('google-token'));
+      }
+    } catch {
+      return;
+    }
+  }
+
+  private inSession(): boolean {
+    try {
+      return sessionStorage.getItem(this.key('google-session')) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setSession(on: boolean): void {
+    try {
+      if (on) {
+        sessionStorage.setItem(this.key('google-session'), '1');
+      } else {
+        sessionStorage.removeItem(this.key('google-session'));
       }
     } catch {
       return;

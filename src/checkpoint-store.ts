@@ -5,6 +5,7 @@ interface IKeyValue {
   getItem<T>(key: string): Promise<T | null>;
   setItem<T>(key: string, value: T): Promise<T>;
   removeItem(key: string): Promise<void>;
+  keys(): Promise<string[]>;
 }
 
 interface IRecord {
@@ -43,6 +44,15 @@ export class CheckpointStore implements IFileStore {
 
   async remove(path: string): Promise<void> {
     await this.kv.removeItem(this.key(path));
+  }
+
+  async clear(): Promise<void> {
+    const prefix = `${this.scope}:`;
+    for (const key of await this.kv.keys()) {
+      if (key.startsWith(prefix)) {
+        await this.kv.removeItem(key);
+      }
+    }
   }
 
   async list(): Promise<IEntry[]> {

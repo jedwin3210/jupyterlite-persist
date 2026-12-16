@@ -9,12 +9,14 @@ export interface IPendingEntry {
   path: string;
   base?: number | null;
   since: number;
+  stamp?: string;
 }
 
 export interface IFlushResult {
   sent: string[];
   copies: string[];
   failed: string[];
+  skipped: string[];
 }
 
 export type LostReason = 'auth' | 'network';
@@ -49,6 +51,11 @@ export class SwitchDrive implements Contents.IDrive {
     browser.fileChanged.connect(this._relay, this);
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => void this.flush());
+      window.addEventListener('storage', e => {
+        if (this._scope && e.key === this._key(this._scope)) {
+          this._pendingChanged.emit(this.pending.length);
+        }
+      });
     }
   }
 
@@ -156,12 +163,28 @@ export class SwitchDrive implements Contents.IDrive {
 
   async flush(): Promise<void> {
     const remote = this._remote;
-    if (!remote || this._current !== remote || this._flushing || !this.pending.length) {
+    const scope = this._scope;
+    if (!remote || !scope || this._current !== remote || this._flushing || !this.pending.length) {
+      return;
+    }
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (!locks?.request) {
+      return this._flush(remote);
+    }
+    await locks.request(`${this._key(scope)}:flush`, { ifAvailable: true }, async lock => {
+      if (lock) {
+        await this._flush(remote);
+      }
+    });
+  }
+
+  private async _flush(remote: StoreDrive): Promise<void> {
+    if (remote !== this._remote || this._flushing || !this.pending.length) {
       return;
     }
     this._flushing = true;
     this._requeued.clear();
-    const result: IFlushResult = { sent: [], copies: [], failed: [] };
+    const result: IFlushResult = { sent: [], copies: [], failed: [], skipped: [] };
     const done = new Set<string>();
     try {
       for (const entry of this.pending) {
@@ -178,6 +201,11 @@ export class SwitchDrive implements Contents.IDrive {
           if (isNotFound(e)) {
             done.add(entry.path);
           }
+          continue;
+        }
+        if (entry.stamp && model.last_modified !== entry.stamp) {
+          result.skipped.push(entry.path);
+          done.add(entry.path);
           continue;
         }
         try {
@@ -200,6 +228,7 @@ export class SwitchDrive implements Contents.IDrive {
             result.sent.push(entry.path);
           }
           done.add(entry.path);
+          await this._dropBrowserCopy(entry.path, model.last_modified);
         } catch (e) {
           if (isUnreachable(e)) {
             this._noteLost(e);
@@ -214,7 +243,7 @@ export class SwitchDrive implements Contents.IDrive {
         this._setPending(this.pending.filter(e => !done.has(e.path) || this._requeued.has(e.path)));
       }
     }
-    if (result.sent.length || result.copies.length || result.failed.length) {
+    if (result.sent.length || result.copies.length || result.failed.length || result.skipped.length) {
       this._flushed.emit(result);
     }
   }
@@ -304,15 +333,29 @@ export class SwitchDrive implements Contents.IDrive {
       );
       const pending = this.pending;
       if (!pending.some(x => x.path === model.path)) {
-        this._setPending([...pending, { path: model.path, base, since: Date.now() }]);
+        this._setPending([...pending, { path: model.path, base, since: Date.now(), stamp: model.last_modified }]);
       } else {
-        this._pendingChanged.emit(pending.length);
+        this._setPending(pending.map(x => (x.path === model.path ? { ...x, stamp: model.last_modified } : x)));
       }
       if (this._flushing) {
         this._requeued.add(model.path);
       }
       this._noteLost(e);
       return model;
+    }
+  }
+
+  private async _dropBrowserCopy(path: string, lastModified: string): Promise<void> {
+    if (this._requeued.has(path)) {
+      return;
+    }
+    try {
+      const now = await this.browser.get(path, { content: false });
+      if (now.last_modified === lastModified && !this._requeued.has(path)) {
+        await this.browser.delete(path);
+      }
+    } catch {
+      return;
     }
   }
 

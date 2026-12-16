@@ -5,7 +5,7 @@ import { IAction, IBackend, IConnection, Outcome, isAction } from './backends';
 import { CourseFiles } from './course';
 import { basename, modelToBlob, normalize } from './paths';
 import { StoreDrive } from './store-drive';
-import { isNetworkError } from './store';
+import { IFileStore, isNetworkError } from './store';
 import { IFlushResult, LostReason, SwitchDrive } from './switch-drive';
 
 export type Status = 'browser' | 'busy' | 'connected' | 'action' | 'offline';
@@ -36,7 +36,11 @@ export interface IPersistOptions {
 interface IAttached {
   backend: IBackend;
   patch: Partial<IState>;
+  scope: string;
+  checkpoints?: IFileStore;
 }
+
+type BrowserItem = [string, any];
 
 interface IImportResult {
   copied: number;
@@ -61,6 +65,9 @@ export class Persist {
   private _op = 0;
   private _attached: IAttached | null = null;
   private _warnedBrowserSave = false;
+  private _uiReady = false;
+  private _otherTabNotice: string | null = null;
+  private _queued: (() => void)[] = [];
 
   constructor(options: IPersistOptions) {
     this.backends = options.backends;
@@ -72,12 +79,22 @@ export class Persist {
       this._set({ pending, ...(live ? { status: pending ? 'offline' : 'connected' } : {}) });
     });
     this.drive.lost.connect((_, reason) => this._onLost(reason));
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', e => this._onOtherTab(e));
+    }
     this.drive.flushed.connect((_, result) => this._onFlushed(result));
     this.drive.fileChanged.connect((_, args) => {
       if (args.type === 'save' && this._state.status === 'action' && !this.drive.remote) {
         this._warnBrowserSave();
       }
     });
+  }
+
+  uiReady(): void {
+    this._uiReady = true;
+    for (const show of this._queued.splice(0)) {
+      show();
+    }
   }
 
   get state(): IState {
@@ -153,7 +170,7 @@ export class Persist {
     } catch (e) {
       if (op === this._op) {
         this._restore(before);
-        Notification.error(message(e), { autoClose: 8000 });
+        this._notify(() => Notification.error(message(e), { autoClose: 8000 }));
       }
     }
   }
@@ -171,23 +188,35 @@ export class Persist {
     } catch (e) {
       if (op === this._op) {
         this._restore(before);
-        Notification.error(message(e), { autoClose: 8000 });
+        this._notify(() => Notification.error(message(e), { autoClose: 8000 }));
       }
     }
   }
 
-  async disconnect(): Promise<void> {
+  async disconnect(options: { fromOtherTab?: boolean } = {}): Promise<void> {
     if (this._state.status === 'busy') {
       return;
     }
     ++this._op;
-    const backend = this.attached ?? this._state.backend;
-    const unsent = this.drive.pending.length;
-    this._set({ status: 'busy', busyText: 'Switching to this browser…' });
+    const attached = this._attached;
+    const backend = attached?.backend ?? this._state.backend;
+    const account = this._state.account;
+    this._set({ status: 'busy', busyText: backend?.provider ? 'Signing out…' : 'Switching to this browser…' });
     await this.hooks.beforeSwitch?.();
+    if (attached && this.drive.remote) {
+      await this.drive.flush();
+    }
+    const unsent = this.drive.pending.length;
     this.drive.useBrowser();
     this._attached = null;
-    this._forget();
+    if (this.remembered === backend) {
+      this._forget();
+    }
+    if (attached) {
+      this._remove(`imported:${attached.scope}`);
+      await attached.checkpoints?.clear?.().catch(() => undefined);
+    }
+    await backend?.disconnect().catch(() => undefined);
     this._set({
       status: 'browser',
       backend: null,
@@ -197,12 +226,61 @@ export class Persist {
       action: undefined,
       pending: 0
     });
-    await backend?.disconnect().catch(() => undefined);
     await this.hooks.afterSwitch?.();
-    const extra = unsent
-      ? ` ${plural(unsent, 'change', 'changes')} not yet sent to ${backend?.label} ${unsent === 1 ? 'is' : 'are'} kept here and will be sent when you reconnect.`
-      : '';
-    Notification.info(`Your work is now saved in this browser only.${extra}`, { autoClose: 6000 });
+    if (options.fromOtherTab) {
+      this._notify(() =>
+        Notification.info(`Signed out of ${backend?.short ?? 'your storage'} in another tab, so this tab signed out too.`, {
+          autoClose: 12000
+        })
+      );
+      return;
+    }
+    if (backend) {
+      this._write('signout', backend.id);
+      this._remove('signout');
+    }
+    this._notify(() => Notification.info(this._signedOutText(backend, account, unsent), { autoClose: 12000 }));
+  }
+
+  private _onOtherTab(e: StorageEvent): void {
+    if (e.key === `${this._keyPrefix}:signout`) {
+      if (e.newValue && this.attached?.id === e.newValue) {
+        void this.disconnect({ fromOtherTab: true });
+      }
+      return;
+    }
+    if (e.key !== `${this._keyPrefix}:choice` || !e.newValue || e.newValue === this.attached?.id) {
+      return;
+    }
+    const other = this.backends.find(b => b.id === e.newValue);
+    if (!other || this._otherTabNotice === other.id) {
+      return;
+    }
+    this._otherTabNotice = other.id;
+    this._notify(() =>
+      Notification.warning(`You switched to ${other.label} in another tab. Reload this tab to save there too.`, {
+        autoClose: false,
+        actions: [{ label: 'Reload', callback: () => window.location.reload(), displayType: 'accent' }]
+      })
+    );
+  }
+
+  private _signedOutText(backend: IBackend | null, account: string | undefined, unsent: number): string {
+    if (!backend) {
+      return 'Your work is now saved in this browser only.';
+    }
+    const parts = [backend.provider ? `Signed out of ${backend.short}.` : `Stopped saving to ${backend.short}.`];
+    if (backend.provider) {
+      parts.push(`On a shared computer, also sign out of ${backend.provider}.`);
+    }
+    parts.push(
+      unsent
+        ? `${plural(unsent, 'unsent change is', 'unsent changes are')} kept here until ${account && backend.provider ? account : 'you'} ${account && backend.provider ? 'signs' : 'sign'} in again.`
+        : backend.provider
+          ? `Your files stay in ${backend.label}.`
+          : 'Its files stay there.'
+    );
+    return parts.join(' ');
   }
 
   private async _handle(op: number, backend: IBackend, outcome: Outcome, interactive: boolean): Promise<void> {
@@ -230,7 +308,10 @@ export class Persist {
       name: this.drive.name
     });
     const scope = `${backend.id}:${conn.account}`;
-    const imported = await this._importBrowserWork(remote, scope);
+    const { items, stale } = await this._browserWork(scope);
+    const ask = (await this._seenOthers(scope)) || stale;
+    const held = ask ? items : [];
+    const imported = ask ? { copied: 0, copies: [], failed: 0 } : await this._copyBrowserWork(remote, scope, items);
     if (op !== this._op) {
       remote.dispose();
       return;
@@ -247,59 +328,113 @@ export class Persist {
       action: undefined,
       pending
     };
-    this._attached = { backend, patch };
+    this._attached = { backend, patch, scope, checkpoints: conn.checkpoints };
+    this._otherTabNotice = null;
     this._warnedBrowserSave = false;
     this._set(patch);
     await this.hooks.afterSwitch?.();
-    this._reportImport(backend, conn, imported, interactive);
+    this._reportImport(backend, conn.account, conn.location, imported, interactive);
+    if (held.length) {
+      this._offerHeld(backend, scope, held);
+    }
   }
 
-  private _reportImport(backend: IBackend, conn: IConnection, r: IImportResult, interactive: boolean): void {
+  private _offerHeld(backend: IBackend, scope: string, items: BrowserItem[]): void {
+    const n = items.length;
+    this._notify(() => Notification.warning(
+      `${plural(n, 'file', 'files')} in this browser ${n === 1 ? "isn't" : "aren't"} in your ${backend.label} yet. Copy ${n === 1 ? 'it' : 'them'} only if ${n === 1 ? "it's" : "they're"} yours; someone else may have left ${n === 1 ? 'it' : 'them'} here.`,
+      {
+        autoClose: false,
+        actions: [
+          { label: `Copy to ${backend.short}`, callback: () => void this._copyHeld(scope, items), displayType: 'accent' },
+          { label: "Don't copy", callback: () => this._markImported(scope, items, false) }
+        ]
+      }
+    ));
+  }
+
+  private async _copyHeld(scope: string, items: BrowserItem[]): Promise<void> {
+    const attached = this._attached;
+    const remote = this.drive.remote;
+    if (!attached || attached.scope !== scope || !remote) {
+      return;
+    }
+    const r = await this._copyBrowserWork(remote, scope, items);
+    await this.hooks.afterSwitch?.();
+    const { account, location } = attached.patch;
+    this._reportImport(attached.backend, account ?? '', location ?? '', r, true);
+  }
+
+  private _reportImport(
+    backend: IBackend,
+    account: string,
+    location: string,
+    r: IImportResult,
+    interactive: boolean
+  ): void {
     const parts: string[] = [];
     if (r.copied) {
-      parts.push(`${plural(r.copied, 'file', 'files')} from this browser ${r.copied === 1 ? 'was' : 'were'} copied there.`);
+      parts.push(`Copied ${plural(r.copied, 'file', 'files')} from this browser.`);
     }
     if (r.copies.length) {
       parts.push(
-        `${plural(r.copies.length, 'file', 'files')} you changed in this browser ${r.copies.length === 1 ? 'was' : 'were'} saved next to the original as “${basename(r.copies[0])}”${r.copies.length > 1 ? ' and similar' : ''}.`
+        `Your browser version was saved as “${basename(r.copies[0])}”${r.copies.length > 1 ? ` and ${plural(r.copies.length - 1, 'other', 'others')}` : ''}.`
       );
     }
     if (r.failed) {
-      parts.push(`${plural(r.failed, 'file', 'files')} could not be copied and ${r.failed === 1 ? 'is' : 'are'} still only in this browser.`);
+      parts.push(`${plural(r.failed, "file couldn't", "files couldn't")} be copied and ${r.failed === 1 ? 'stays' : 'stay'} in this browser.`);
     }
-    if (!interactive && !parts.length) {
+    const confirmWho = !interactive && !!backend.provider;
+    if (!interactive && !parts.length && !confirmWho) {
       return;
     }
-    const text = [`Saving your work to ${backend.label} (${conn.location}).`, ...parts].join(' ');
+    const who = backend.provider ? ` as ${account}` : '';
+    const text = [parts.length ? `Saving to ${backend.label}${who}.` : `Saving your work to ${backend.label}${who} (${location}).`, ...parts].join(' ');
+    const actions = confirmWho ? [{ label: 'Not you? Sign out', callback: () => void this.disconnect() }] : [];
     if (r.failed || r.copies.length) {
-      Notification.warning(text, { autoClose: false });
+      this._notify(() => Notification.warning(text, { autoClose: false, actions }));
+    } else if (confirmWho) {
+      this._notify(() => Notification.info(text, { autoClose: 15000, actions }));
     } else {
-      Notification.success(text, { autoClose: 6000 });
+      this._notify(() => Notification.success(text, { autoClose: 6000 }));
     }
   }
 
-  private async _importBrowserWork(remote: StoreDrive, scope: string): Promise<IImportResult> {
-    const result: IImportResult = { copied: 0, copies: [], failed: 0 };
+  private async _browserWork(scope: string): Promise<{ items: BrowserItem[]; stale: boolean }> {
     const storage = await (this.drive.browser as any).storage?.catch?.(() => null);
     if (!storage?.iterate) {
-      return result;
+      return { items: [], stale: false };
     }
-    const key = `imported:${scope}`;
-    const done = new Set<string>(JSON.parse(this._read(key) || '[]'));
-    const pending = new Set(this.drive.pendingFor(scope).map(e => normalize(e.path)));
-    const items: [string, any][] = [];
+    const done = new Set([...this._list(`imported:${scope}`), ...this._list('imported')]);
+    const pending = new Map(this.drive.pendingFor(scope).map(e => [normalize(e.path), e]));
+    const items: BrowserItem[] = [];
     await storage.iterate((value: any, path: string) => {
       items.push([path, value]);
     });
-    for (const [path, model] of items) {
+    let stale = false;
+    const work = items.filter(([path, model]) => {
       if (!model || model.type === 'directory') {
-        continue;
+        return false;
       }
-      const stamp = `${path}@${model.last_modified}`;
       const p = normalize(path);
-      if (done.has(stamp) || pending.has(p) || this.drive.isFallbackCopy(p, model.last_modified)) {
-        continue;
+      const queued = pending.get(p);
+      if (queued) {
+        if (!queued.stamp || queued.stamp === model.last_modified) {
+          return false;
+        }
+        stale = true;
       }
+      return !done.has(`${path}@${model.last_modified}`) && !this.drive.isFallbackCopy(p, model.last_modified);
+    });
+    return { items: work, stale };
+  }
+
+  private async _copyBrowserWork(remote: StoreDrive, scope: string, items: BrowserItem[]): Promise<IImportResult> {
+    const result: IImportResult = { copied: 0, copies: [], failed: 0 };
+    const handled: BrowserItem[] = [];
+    for (const item of items) {
+      const [path, model] = item;
+      const p = normalize(path);
       try {
         const entry = await remote.entry(p);
         if (!entry) {
@@ -308,15 +443,42 @@ export class Persist {
         } else if (!entry.isDir && Date.parse(model.last_modified) > entry.modified) {
           result.copies.push(await remote.writeCopy(p, modelToBlob(model), 'from this browser'));
         }
-        done.add(stamp);
+        handled.push(item);
       } catch (e) {
         result.failed++;
         console.warn(`jupyterlite-persist: could not copy ${path}`, e);
       }
     }
-    this._write(key, JSON.stringify([...done]));
+    this._markImported(scope, handled, true);
     remote.invalidate();
     return result;
+  }
+
+  private _markImported(scope: string, items: BrowserItem[], everywhere: boolean): void {
+    if (!items.length) {
+      return;
+    }
+    const stamps = items.map(([path, model]) => `${path}@${model.last_modified}`);
+    const key = `imported:${scope}`;
+    this._write(key, JSON.stringify([...new Set([...this._list(key), ...stamps])]));
+    if (everywhere) {
+      this._write('imported', JSON.stringify([...new Set([...this._list('imported'), ...stamps])].slice(-2000)));
+    }
+  }
+
+  private async _seenOthers(scope: string): Promise<boolean> {
+    let id: string;
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${this._keyPrefix}|${scope}`));
+      id = Array.from(new Uint8Array(digest).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
+    } catch {
+      return true;
+    }
+    const seen = this._list('seen');
+    if (!seen.includes(id)) {
+      this._write('seen', JSON.stringify([...seen, id].slice(-20)));
+    }
+    return seen.some(s => s !== id);
   }
 
   private _onLost(reason: LostReason): void {
@@ -342,16 +504,22 @@ export class Persist {
   private _onFlushed(r: IFlushResult): void {
     const where = this.attached?.label ?? 'the storage you picked';
     if (r.copies.length) {
-      Notification.warning(
+      this._notify(() => Notification.warning(
         `${plural(r.copies.length, 'file', 'files')} changed in ${where} while you were offline. Your version was saved as “${basename(r.copies[0])}”${r.copies.length > 1 ? ' and similar' : ''}.`,
         { autoClose: false }
-      );
+      ));
+    }
+    if (r.skipped.length) {
+      this._notify(() => Notification.warning(
+        `${plural(r.skipped.length, 'queued change', 'queued changes')} for ${where} ${r.skipped.length === 1 ? "wasn't" : "weren't"} sent: ${r.skipped.length === 1 ? 'the file was' : 'the files were'} changed in this browser afterwards, maybe by someone else.`,
+        { autoClose: false }
+      ));
     }
     if (r.failed.length) {
-      Notification.error(
+      this._notify(() => Notification.error(
         `${plural(r.failed.length, 'file', 'files')} could not be sent to ${where}, for example “${basename(r.failed[0])}”. ${r.failed.length === 1 ? 'It is' : 'They are'} kept in this browser; save again to retry.`,
         { autoClose: false }
-      );
+      ));
     }
   }
 
@@ -361,7 +529,7 @@ export class Persist {
     }
     this._warnedBrowserSave = true;
     const s = this._state;
-    Notification.warning(
+    this._notify(() => Notification.warning(
       s.backend ? `Saved in this browser only, not in ${s.backend.label} yet.` : 'Saved in this browser only.',
       {
         autoClose: 10000,
@@ -369,7 +537,7 @@ export class Persist {
           ? [{ label: s.action.label, callback: () => void this.runAction(), displayType: 'accent' }]
           : []
       }
-    );
+    ));
   }
 
   private _restore(before: IState): void {
@@ -403,6 +571,31 @@ export class Persist {
   private _write(key: string, value: string): void {
     try {
       localStorage.setItem(`${this._keyPrefix}:${key}`, value);
+    } catch {
+      return;
+    }
+  }
+
+  private _notify(show: () => void): void {
+    if (this._uiReady) {
+      show();
+    } else {
+      this._queued.push(show);
+    }
+  }
+
+  private _list(key: string): string[] {
+    try {
+      const raw = JSON.parse(this._read(key) || '[]');
+      return Array.isArray(raw) ? raw.filter((x: unknown): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private _remove(key: string): void {
+    try {
+      localStorage.removeItem(`${this._keyPrefix}:${key}`);
     } catch {
       return;
     }

@@ -354,6 +354,7 @@ export class GitHubBackend implements IBackend {
   readonly id = 'github';
   readonly label = 'GitHub';
   readonly short = 'GitHub';
+  readonly provider = 'GitHub';
   readonly description = 'Saves to a private repository in your GitHub account. Only the repository you choose is shared with this site.';
   readonly icon = githubIcon;
 
@@ -379,9 +380,12 @@ export class GitHubBackend implements IBackend {
         this.setToken(null);
       }
     }
+    const last = this.read('github-login');
     return {
       label: 'Sign in to GitHub',
-      hint: 'Sign in to keep saving to GitHub. Until then your work is saved in this browser.',
+      hint: last
+        ? `Last used here by ${last}. Not you? Sign in with your own GitHub account, or pick “This browser”.`
+        : 'Sign in to keep saving to GitHub. Until then your work is saved in this browser.',
       run: () => this.connect()
     };
   }
@@ -396,6 +400,7 @@ export class GitHubBackend implements IBackend {
     this.setToken(null);
     this.remove('github-repo');
     this.remove('github-login');
+    this.setSession(false);
     if (token) {
       await fetch(`${this.relay}/revoke`, {
         method: 'POST',
@@ -432,9 +437,11 @@ export class GitHubBackend implements IBackend {
       url.searchParams.set('state', state);
       url.searchParams.set('code_challenge', await s256(verifier));
       url.searchParams.set('code_challenge_method', 'S256');
-      const login = this.read('github-login');
+      const login = this.inSession() ? this.read('github-login') : null;
       if (login) {
         url.searchParams.set('login', login);
+      } else {
+        url.searchParams.set('prompt', 'select_account');
       }
       const reply = waitForReply(popup, data => data?.type === 'oauth' && data.state === state);
       popup.location.href = url.href;
@@ -486,6 +493,7 @@ export class GitHubBackend implements IBackend {
     const api = new GitHubApi(() => this.token());
     const user = await api.json<{ login: string }>('GET', '/user', undefined, 'read your account');
     this.write('github-login', user.login);
+    this.setSession(true);
     const repos = await this.installedRepos(api);
     if (!repos.length) {
       return this.setupAction(user.login);
@@ -643,6 +651,26 @@ export class GitHubBackend implements IBackend {
         sessionStorage.setItem(this.key('github-token'), JSON.stringify(token));
       } else {
         sessionStorage.removeItem(this.key('github-token'));
+      }
+    } catch {
+      return;
+    }
+  }
+
+  private inSession(): boolean {
+    try {
+      return sessionStorage.getItem(this.key('github-session')) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setSession(on: boolean): void {
+    try {
+      if (on) {
+        sessionStorage.setItem(this.key('github-session'), '1');
+      } else {
+        sessionStorage.removeItem(this.key('github-session'));
       }
     } catch {
       return;

@@ -128,6 +128,7 @@ const uiPlugin: JupyterFrontEndPlugin<void> = {
     if (persist.state.status === 'connected') {
       void persist.hooks.afterSwitch?.();
     }
+    void app.restored.then(() => persist.uiReady());
   }
 };
 

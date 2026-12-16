@@ -14,6 +14,7 @@ export interface IFileStore {
   mkdir(path: string): Promise<IEntry>;
   remove(path: string): Promise<void>;
   move(from: string, to: string): Promise<IEntry>;
+  clear?(): Promise<void>;
 }
 
 export type StoreErrorCode =

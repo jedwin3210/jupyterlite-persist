@@ -115,8 +115,9 @@ The relay only answers your site's origin, only accepts the registered callback 
 
 - Course files are never copied. The student's storage holds only files they create or edit, and unedited course files are read from the site. A fix to a course file reaches every student who has not edited that file.
 - Course files can't be deleted. Deleting a student's edited copy brings back the course version.
-- On connection, files the student changed in browser storage are copied over. Nothing is overwritten: if the online copy exists too, the browser version is saved next to it as `name (from this browser).ext`.
+- On connection, files the student changed in browser storage are copied over. Nothing is overwritten: if the online copy exists too, the browser version is saved next to it as `name (from this browser).ext`. If another account has used this browser before, the student is asked before anything is copied.
 - If an online service can't be reached, or a sign-in expires, saves go to browser storage and are sent when it is back. If the file changed elsewhere in the meantime, the queued version is saved as `name (offline copy).ext` instead.
+- Shared computers: choosing “This browser” signs out. It sends waiting changes first, removes that account's checkpoints from the browser and forgets the account. Offline copies are removed from browser storage once they are sent, and a waiting change is not sent if the browser copy changed after it was queued. A returning visit names the account it is saving to, with a “Not you? Sign out” button, and a new tab asks Google or GitHub which account to use instead of pre-filling the last one.
 - Each storage option implements a small file-store interface (`list`, `stat`, `read`, `write`, `mkdir`, `remove`, `move`) in `src/backends/`. `src/store-drive.ts` turns any file store into a JupyterLab drive.
 
 ## Requirements
@@ -125,7 +126,7 @@ JupyterLite 0.9 (JupyterLab 4.7).
 
 ## Development
 
-Build with node 24 and a Python environment that has `jupyterlab` 4.7 and `jupyter-builder`:
+Build with node 24 or newer and a Python environment that has `jupyter-builder`:
 
 ```bash
 npm install

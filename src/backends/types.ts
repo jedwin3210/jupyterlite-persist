@@ -25,6 +25,7 @@ export interface IBackend {
   readonly id: string;
   readonly label: string;
   readonly short: string;
+  readonly provider?: string;
   readonly description: string;
   readonly icon: LabIcon;
   unsupportedReason(): string | null;

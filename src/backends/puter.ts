@@ -213,6 +213,7 @@ export class PuterBackend implements IBackend {
   readonly icon: LabIcon;
   readonly label: string;
   readonly short: string;
+  readonly provider: string;
   readonly description: string;
 
   private settings: IPuterSettings;
@@ -222,6 +223,7 @@ export class PuterBackend implements IBackend {
     this.icon = settings.icon ?? cloudIcon;
     this.label = settings.label;
     this.short = settings.short ?? settings.label;
+    this.provider = this.short;
     this.description = settings.description;
   }
 
