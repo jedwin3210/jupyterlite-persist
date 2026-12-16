@@ -4,11 +4,12 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": false },
   "vars": {
-    "GITHUB_CLIENT_ID": "",
-    "ALLOWED_ORIGINS": "",
-    "ALLOWED_REDIRECTS": ""
+    "GITHUB_CLIENT_ID": "Iv23lioi3UXrjcz3aDct",
+    "ALLOWED_ORIGINS": "https://jedwin3210.github.io",
+    "ALLOWED_REDIRECTS": "https://jedwin3210.github.io/xeus-lite/extensions/jupyterlite-persist/static/github-callback.html"
   },
   "secrets": { "required": ["GITHUB_CLIENT_SECRET"] }
 }
