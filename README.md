@@ -45,6 +45,7 @@ Add a `persist` section to `jupyter-config-data` in your site's `jupyter-lite.js
 | `backends` | `[]` | Options to show. `[]` shows no control. `"all"` shows every built-in option that is configured. |
 | `folder` | `"JupyterLite"` | Folder name used in online accounts. |
 | `copyCourse` | `false` | Adds “Copy whole course” for students saving to a folder. Best for courses whose files no longer change: copied files don't get later course fixes. |
+| `privacy` | none | Link to your privacy policy, shown at the bottom of the save-location chooser. Google requires one for Drive. |
 | `startWaitMs` | `8000` | How long the page waits, on load, to reconnect a returning student before showing browser storage. |
 | `github.repo` | `"<folder>-work"` | Repository name suggested when a student creates one. |
 | `github.template` | none | `owner/name` of a template repository to create from. |

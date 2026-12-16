@@ -135,6 +135,14 @@ export function openChooser(persist: Persist): void {
   list.setAttribute('role', 'list');
   list.tabIndex = -1;
   body.node.append(list);
+  if (persist.privacy) {
+    const privacy = el('a', 'jp-Persist-privacy');
+    privacy.href = persist.privacy;
+    privacy.target = '_blank';
+    privacy.rel = 'noopener';
+    privacy.textContent = 'Privacy';
+    body.node.append(privacy);
+  }
   const dialog = new Dialog({
     title: CHOOSER_TITLE,
     body,

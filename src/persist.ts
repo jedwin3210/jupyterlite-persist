@@ -35,6 +35,7 @@ export interface IPersistOptions {
   course: CourseFiles;
   keyPrefix: string;
   copyCourse?: boolean;
+  privacy?: string | null;
 }
 
 interface IAttached {
@@ -68,6 +69,7 @@ export class Persist {
   readonly backends: IBackend[];
   readonly drive: SwitchDrive;
   readonly copyCourse: boolean;
+  readonly privacy: string | null;
   hooks: IHooks = {};
 
   private _course: CourseFiles;
@@ -88,6 +90,7 @@ export class Persist {
     this._course = options.course;
     this._keyPrefix = options.keyPrefix;
     this.copyCourse = !!options.copyCourse;
+    this.privacy = options.privacy ?? null;
     this._updates = new CourseUpdates(this._course, this.drive, show => this._notify(show));
     this._updates.onUpdated = path => this.hooks.updated?.(path);
     this._updates.use(this._localBases(), false);
@@ -361,7 +364,7 @@ export class Persist {
     this._warnedBrowserSave = false;
     this._set(patch);
     await this.hooks.afterSwitch?.();
-    this._reportImport(backend, conn.account, conn.location, imported, interactive);
+    this._reportImport(backend, conn.account, conn.location, imported, interactive, conn.tip);
     if (held.length) {
       this._offerHeld(backend, scope, held, conn.location);
     }
@@ -462,7 +465,8 @@ export class Persist {
     account: string,
     location: string,
     r: IImportResult,
-    interactive: boolean
+    interactive: boolean,
+    tip?: string
   ): void {
     const parts: string[] = [];
     if (r.copied) {
@@ -475,6 +479,9 @@ export class Persist {
     }
     if (r.failed) {
       parts.push(`${plural(r.failed, "file couldn't", "files couldn't")} be copied and ${r.failed === 1 ? 'stays' : 'stay'} in this browser.`);
+    }
+    if (tip) {
+      parts.push(tip);
     }
     const confirmWho = !interactive && !!backend.provider;
     if (!interactive && !parts.length && !confirmWho) {

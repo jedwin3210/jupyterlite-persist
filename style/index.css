@@ -473,3 +473,14 @@
   color: var(--jp-ui-font-color2);
   font-size: var(--jp-ui-font-size0);
 }
+
+.jp-Persist-privacy {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: var(--jp-ui-font-size0);
+  color: var(--jp-ui-font-color2);
+}
+
+.jp-Persist-privacy:hover {
+  color: var(--jp-ui-font-color1);
+}

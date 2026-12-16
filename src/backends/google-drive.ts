@@ -354,7 +354,7 @@ function newer(a: IDriveFile, b: IDriveFile): boolean {
   return ta !== tb ? ta > tb : a.id > b.id;
 }
 
-async function findRoot(api: DriveApi, folder: string): Promise<IDriveFile> {
+async function findRoot(api: DriveApi, folder: string): Promise<{ root: IDriveFile; created: boolean }> {
   const params = new URLSearchParams({
     q: `mimeType = '${FOLDER}' and appProperties has { key='${ROOT_KEY}' and value='${quote(folder)}' } and trashed = false`,
     fields: `files(${FIELDS})`,
@@ -364,14 +364,15 @@ async function findRoot(api: DriveApi, folder: string): Promise<IDriveFile> {
   });
   const found = await api.json<{ files?: IDriveFile[] }>(`${API}/files?${params}`, {}, 'find your folder');
   if (found.files?.length) {
-    return found.files[0];
+    return { root: found.files[0], created: false };
   }
-  return api.metadata<IDriveFile>(
+  const root = await api.metadata<IDriveFile>(
     `${API}/files?fields=${FIELDS}`,
     'POST',
     { name: folder, mimeType: FOLDER, parents: ['root'], appProperties: { [ROOT_KEY]: folder } },
     'create your folder'
   );
+  return { root, created: true };
 }
 
 export class GoogleDriveBackend implements IBackend {
@@ -499,13 +500,14 @@ export class GoogleDriveBackend implements IBackend {
     const email = about.user?.emailAddress ?? 'Google account';
     this.write('google-account', email);
     this.setSession(true);
-    const root = await findRoot(api, this.ctx.folder);
+    const { root, created } = await findRoot(api, this.ctx.folder);
     return {
       store: new DriveStore(api, root),
       checkpoints: this.ctx.checkpoints(`google-drive:${email}`),
       account: email,
-      location: this.ctx.folder,
-      detail: `${email} · My Drive/${this.ctx.folder}`
+      location: root.name,
+      detail: `${email} · “${root.name}” in Google Drive`,
+      tip: created ? `You can rename or move “${root.name}” in Drive anytime.` : undefined
     };
   }
 

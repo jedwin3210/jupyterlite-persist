@@ -8,6 +8,7 @@ export interface IConnection {
   account: string;
   location: string;
   detail: string;
+  tip?: string;
 }
 
 export interface IAction {

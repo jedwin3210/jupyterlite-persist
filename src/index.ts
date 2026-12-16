@@ -58,7 +58,8 @@ const drivePlugin: ServiceManagerPlugin<Contents.IDrive> = {
       drive,
       course: new CourseFiles(),
       keyPrefix,
-      copyCourse: config.copyCourse
+      copyCourse: config.copyCourse,
+      privacy: config.privacy
     });
     shared.persist = persist;
     if (persist.remembered) {
